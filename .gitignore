@@ -1,0 +1,11 @@
+node_modules/
+dist/
+demo/
+coverage/
+*.tgz
+*.sarif
+.env
+.env.*
+!.env.example
+# the fixture apps deliberately contain env files (with {{TOKENS}}, no real values)
+!fixtures/**/.env*
