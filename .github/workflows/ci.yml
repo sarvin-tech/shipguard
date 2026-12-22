@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Demo scan (expected to find issues)
+        run: |
+          node scripts/make-demo.mjs
+          node dist/cli.js demo/vulnerable-app --no-color --fail-on none
+      - name: Scan this repository
+        run: node dist/cli.js . --exclude fixtures --exclude demo --exclude tests --no-color
