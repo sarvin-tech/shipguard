@@ -36,7 +36,8 @@
     "test": "vitest run",
     "demo": "node scripts/make-demo.mjs && node dist/cli.js demo/vulnerable-app",
     "prepublishOnly": "npm run build",
-    "bench": "npm run build && node scripts/bench.mjs"
+    "bench": "npm run build && node scripts/bench.mjs",
+    "prepare": "npm run build"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
