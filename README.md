@@ -1,16 +1,55 @@
 # shipguard
 
-A pre-launch security check for apps built quickly on **Supabase**, **Firebase** and
-**Next.js** (or Vite/React). Point it at your project folder and it lists the common
-mistakes that are easy to make when you are moving fast, with the file and line, why it
-matters, and how to fix it.
+**Catch the security mistakes that ship with fast-built Supabase, Firebase and Next.js
+apps: before launch, on your own machine, in about a second.**
 
-It is a static scanner for **your own code**: it reads files on your machine, makes no
-network requests, uploads nothing, and never prints a secret value in full.
+[![CI](https://github.com/sarvin-tech/shipguard/actions/workflows/ci.yml/badge.svg)](https://github.com/sarvin-tech/shipguard/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/sarvin-tech/shipguard?sort=semver)](https://github.com/sarvin-tech/shipguard/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Node](https://img.shields.io/badge/node-%3E%3D20-339933)
+![Runtime deps](https://img.shields.io/badge/runtime%20deps-0-brightgreen)
+
+Leaked service-role keys, tables without row level security, Firebase rules left in test
+mode, webhook handlers that never check the signature, CORS that hands your cookies to
+any site. shipguard finds them with the file and line, says why it matters, and shows
+the fix. It reads files locally, makes no network requests, uploads nothing, and never
+prints a secret in full.
+
+<p align="center"><img src="docs/demo.svg" alt="shipguard scanning the bundled demo app and reporting 16 issues" width="820"></p>
+
+<sub>A real run on the bundled demo app (`npm run demo:svg` regenerates it), shortened to the first 4 of 16 findings.</sub>
+
+## Quick start
 
 ```bash
 npx github:sarvin-tech/shipguard .
 ```
+
+That's it: no config, no account. Exit code `1` when something at or above `high` is
+found, so the same command works as a CI gate. See [Usage](#usage) for JSON, SARIF and
+options.
+
+## How accurate is it?
+
+Measured, with every finding read by hand ([docs/evaluation.md](docs/evaluation.md)):
+
+| Corpus | Findings | True positives | False positives |
+| --- | ---: | ---: | ---: |
+| 15 public starters (rules tuned on these) | 49 | 33 | 0 |
+| 5 held-out starters (scanned once, rules frozen) | 26 | 12 | 0 |
+| 13 larger repos, 0.2.0 before fixes (unseen code) | 68 | 3 | 65 |
+| same 13 repos, 0.2.1 after fixes (not held-out) | 7 | 3 | 4 |
+
+The rest of each row is intended public reads, reported as low-severity notes. The third
+row is the honest warning: on large production codebases 0.2.0 was noisy, mostly from
+one webhook rule. 0.2.1 fixes the patterns found there without changing any round-1
+result, but it has not yet been tested on a fresh held-out set of large repositories.
+
+Next to gitleaks, TruffleHog and Semgrep on the same 20 starters, none of them reported
+any of shipguard's 45 webhook, Firebase-rules or RLS findings (they have no rules for
+them), while they do cover secrets, git history and CI hardening far more broadly; use
+a secret scanner alongside shipguard ([docs/comparison.md](docs/comparison.md)). A full
+scan of a 30,871-file monorepo takes about 1.1 s ([docs/performance.md](docs/performance.md)).
 
 ## What it checks
 
@@ -26,18 +65,6 @@ npx github:sarvin-tech/shipguard .
 Every finding has a severity: **critical**, **high**, **medium** or **low**. The full
 list of rule ids, what triggers each one and, just as important, what does not, is in
 [docs/rules.md](docs/rules.md).
-
-## How accurate is it?
-
-I ran it on 20 public starter and sample projects and checked every finding by hand
-([docs/evaluation.md](docs/evaluation.md)). The first version was not usable on real
-code: of 73 findings on 15 projects, 2 were real problems and 55 were wrong. After
-fixing the rules, the same 15 projects give 33 true positives and 0 false positives, and
-5 projects held out until the rules were frozen give 12 true positives and 0 false
-positives (plus intended public reads reported as low-severity notes in both). That is a
-small sample; the evaluation page says what it does and does not show.
-
-A full scan of a 30,871-file monorepo takes about 1.1 s ([docs/performance.md](docs/performance.md)).
 
 ## Example
 
@@ -182,7 +209,7 @@ when a field is removed or changes meaning.
 {
   "schemaVersion": 1,
   "tool": "shipguard",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "filesScanned": 13,
   "durationMs": 41,
   "summary": { "critical": 5, "high": 9, "medium": 1, "low": 1, "total": 16, "suppressed": 0 },
@@ -202,7 +229,7 @@ when a field is removed or changes meaning.
 }
 ```
 
-### SARIF and GitHub code scanning
+## GitHub Action and code scanning
 
 `--format sarif` writes SARIF 2.1.0 with a `security-severity` per rule, which GitHub
 code scanning uses to show results in the Security tab and on pull requests. The tests
@@ -255,6 +282,7 @@ npm run typecheck
 npm run build     # compiles to dist/
 npm run demo      # builds demo/ from the fixtures and scans it
 npm run bench -- <folder> [runs]   # median scan time and files/s
+npm run demo:svg  # regenerates docs/demo.svg from a real scan
 ```
 
 ```text
@@ -267,7 +295,7 @@ src/
   rules/            secrets, env-files, supabase, firebase, webhooks, cors
   report/           text, json, sarif
 schema/             JSON Schemas for the report and the config file
-docs/               rules, evaluation, performance, write-up
+docs/               rules, evaluation, comparison, performance, roadmap, write-up
 tests/
   regressions.test.ts  one test per false positive / miss found in the evaluation
   schemas/          vendored SARIF 2.1.0 schema (OASIS) for offline validation

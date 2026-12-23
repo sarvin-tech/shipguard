@@ -1,0 +1,27 @@
+name: Bug report
+description: Something went wrong while running shipguard
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The command you ran and what you saw. Paste output with secrets removed (shipguard masks them, but please check).
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+  - type: input
+    id: version
+    attributes:
+      label: shipguard version
+      placeholder: "shipguard --version"
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Node version and OS
+      placeholder: "Node 22, macOS 15"

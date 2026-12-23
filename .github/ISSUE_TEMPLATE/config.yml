@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem in shipguard itself
+    url: https://github.com/sarvin-tech/shipguard/blob/main/SECURITY.md
+    about: Please report privately by email, not in a public issue.

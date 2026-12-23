@@ -1,0 +1,30 @@
+name: False positive or missed issue
+description: shipguard flagged safe code, or missed a real problem
+labels: [accuracy]
+body:
+  - type: input
+    id: rule
+    attributes:
+      label: Rule id
+      placeholder: "webhooks/unverified"
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        - False positive (flagged safe code)
+        - Missed issue (should have been flagged)
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Small reproduction
+      description: A few lines you wrote yourself that show the pattern. Please do not paste code from a private project or any real key.
+      render: ts
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it is safe / why it is a problem

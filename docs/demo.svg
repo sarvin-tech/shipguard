@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="876" height="575" viewBox="0 0 876 575" role="img" aria-label="shipguard scanning a demo app and listing 16 findings">
+<rect width="100%" height="100%" rx="10" fill="#1e1f29"/>
+<circle cx="22" cy="18" r="6" fill="#ff5f56"/><circle cx="42" cy="18" r="6" fill="#ffbd2e"/><circle cx="62" cy="18" r="6" fill="#27c93f"/>
+<g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14" fill="#e6e6e6">
+<text x="18" y="44" xml:space="preserve"><tspan fill="#5af78e">$</tspan><tspan > npx github:sarvin-tech/shipguard demo/vulnerable-app</tspan></text>
+<text x="18" y="63" xml:space="preserve"></text>
+<text x="18" y="82" xml:space="preserve"><tspan font-weight="700">shipguard</tspan><tspan fill-opacity="0.6"> · scanned 13 files</tspan></text>
+<text x="18" y="101" xml:space="preserve"></text>
+<text x="18" y="120" xml:space="preserve"><tspan fill="#ff6ac1" font-weight="700">CRITICAL</tspan><tspan > </tspan><tspan font-weight="700">Secret in a browser-exposed env var (NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY)</tspan></text>
+<text x="18" y="139" xml:space="preserve"><tspan >         </tspan><tspan fill="#57c7ff">.env.local:3</tspan><tspan >  </tspan><tspan fill-opacity="0.6">secrets/public-env</tspan></text>
+<text x="18" y="158" xml:space="preserve"><tspan >         </tspan><tspan fill-opacity="0.6">│</tspan><tspan > NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY=eyJ****0000</tspan></text>
+<text x="18" y="177" xml:space="preserve"><tspan >         Fix: Rename it without the public prefix, read it only in server code, and rotate the valu…</tspan></text>
+<text x="18" y="196" xml:space="preserve"></text>
+<text x="18" y="215" xml:space="preserve"><tspan fill="#ff6ac1" font-weight="700">CRITICAL</tspan><tspan > </tspan><tspan font-weight="700">Realtime Database ".write" is true</tspan></text>
+<text x="18" y="234" xml:space="preserve"><tspan >         </tspan><tspan fill="#57c7ff">database.rules.json:4</tspan><tspan >  </tspan><tspan fill-opacity="0.6">firebase/open-rules</tspan></text>
+<text x="18" y="253" xml:space="preserve"><tspan >         </tspan><tspan fill-opacity="0.6">│</tspan><tspan > ".write": true</tspan></text>
+<text x="18" y="272" xml:space="preserve"><tspan >         Fix: Use a condition such as ".write": "auth != null &amp;&amp; auth.uid === $uid".</tspan></text>
+<text x="18" y="291" xml:space="preserve"></text>
+<text x="18" y="310" xml:space="preserve"><tspan fill="#ff6ac1" font-weight="700">CRITICAL</tspan><tspan > </tspan><tspan font-weight="700">Firestore rule allows read, write for everyone on /databases/{database}/documents/users/{u…</tspan></text>
+<text x="18" y="329" xml:space="preserve"><tspan >         </tspan><tspan fill="#57c7ff">firestore.rules:5</tspan><tspan >  </tspan><tspan fill-opacity="0.6">firebase/open-rules</tspan></text>
+<text x="18" y="348" xml:space="preserve"><tspan >         </tspan><tspan fill-opacity="0.6">│</tspan><tspan > allow read, write: if true;</tspan></text>
+<text x="18" y="367" xml:space="preserve"><tspan >         Fix: Require authentication and ownership, e.g. allow read, write: if request.auth != null…</tspan></text>
+<text x="18" y="386" xml:space="preserve"></text>
+<text x="18" y="405" xml:space="preserve"><tspan fill="#ff6ac1" font-weight="700">CRITICAL</tspan><tspan > </tspan><tspan font-weight="700">Private key hardcoded in source</tspan></text>
+<text x="18" y="424" xml:space="preserve"><tspan >         </tspan><tspan fill="#57c7ff">service-account.json:4</tspan><tspan >  </tspan><tspan fill-opacity="0.6">secrets/private-key</tspan></text>
+<text x="18" y="443" xml:space="preserve"><tspan >         </tspan><tspan fill-opacity="0.6">│</tspan><tspan > "private_key": "-----BEGIN … PRIVATE KEY----- [redacted]\n",</tspan></text>
+<text x="18" y="462" xml:space="preserve"><tspan >         Fix: Private keys (including Firebase/Google service-account JSON) give full access to wha…</tspan></text>
+<text x="18" y="481" xml:space="preserve"></text>
+<text x="18" y="500" xml:space="preserve"><tspan fill-opacity="0.6">… 12 more findings …</tspan></text>
+<text x="18" y="519" xml:space="preserve"></text>
+<text x="18" y="538" xml:space="preserve"><tspan font-weight="700">16 issues</tspan><tspan >: </tspan><tspan fill="#ff6ac1">5 critical</tspan><tspan >, </tspan><tspan fill="#ff6b6b">9 high</tspan><tspan >, </tspan><tspan fill="#f3f99d">1 medium</tspan><tspan >, </tspan><tspan fill="#57c7ff">1 low</tspan></text>
+</g>
+</svg>
