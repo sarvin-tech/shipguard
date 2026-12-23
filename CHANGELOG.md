@@ -37,6 +37,7 @@ On those repositories 0.2.0 reported 68 findings of which 65 were wrong; 0.2.1 r
 - `scripts/demo-svg.mjs` renders the README demo from a real scan.
 - Contributing guide, security policy, code of conduct, issue and PR templates,
   [roadmap](docs/roadmap.md).
+- README section and FUNDING link for shipguard Pro, a paid add-on sold separately.
 
 ## [0.2.0] - 2026-12-23
 

@@ -272,6 +272,16 @@ follow data flow across files, or check your live Supabase/Firebase project sett
 report means none of these specific mistakes were found, nothing more. If a key was ever
 committed, rotating it matters more than deleting the line.
 
+## shipguard Pro
+
+Everything above is free and MIT-licensed, and stays that way. If your team wants
+shipguard on every pull request, there is a paid add-on,
+[shipguard Pro](https://sarvinbh.gumroad.com/l/shipguard-pro): one self-updating PR
+comment, changed-files-only scans, baselines, an HTML report, and 11 extra checks (server
+actions without auth, unprotected admin routes, Lemon Squeezy / Paddle / Clerk /
+Shopify webhooks, Supabase and Firebase storage rules). It also runs entirely in your
+own CI. Buying it is the simplest way to support this project.
+
 ## Development
 
 ```bash
