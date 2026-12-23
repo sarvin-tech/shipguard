@@ -1,6 +1,6 @@
 import { RULES } from "../rules/index.js";
 import type { ScanResult } from "../scan.js";
-import type { Severity } from "../types.js";
+import { type Severity, severityRank } from "../types.js";
 import { VERSION } from "../version.js";
 
 const LEVEL: Record<Severity, "error" | "warning" | "note"> = {
@@ -15,7 +15,10 @@ const SECURITY_SEVERITY: Record<Severity, string> = {
 export function renderSarif(result: ScanResult): string {
   const ruleIds = [...new Set(result.findings.map((f) => f.ruleId))].sort();
   const rules = ruleIds.map((id) => {
-    const sample = result.findings.find((f) => f.ruleId === id)!;
+    // the most severe instance sets the rule's level (a test key in client code outranks one on the server)
+    const sample = result.findings
+      .filter((f) => f.ruleId === id)
+      .reduce((a, b) => (severityRank(b.severity) > severityRank(a.severity) ? b : a));
     const family = RULES.find((r) => id.startsWith(`${r.id}/`) || id === r.id);
     return {
       id,
@@ -23,6 +26,8 @@ export function renderSarif(result: ScanResult): string {
       shortDescription: { text: family?.title ?? id },
       fullDescription: { text: family?.description ?? sample.title },
       help: { text: sample.fix },
+      helpUri: `https://github.com/sarvin-tech/shipguard/blob/main/docs/rules.md#${family?.id ?? id.split("/")[0]}`,
+      defaultConfiguration: { level: LEVEL[sample.severity] },
       properties: {
         tags: ["security"],
         "security-severity": SECURITY_SEVERITY[sample.severity],
@@ -61,6 +66,9 @@ export function renderSarif(result: ScanResult): string {
               rules,
             },
           },
+          originalUriBaseIds: { "%SRCROOT%": { description: { text: "The scanned folder" } } },
+          columnKind: "utf16CodeUnits",
+          invocations: [{ executionSuccessful: true }],
           results,
         },
       ],

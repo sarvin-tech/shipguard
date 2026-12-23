@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sarvin-tech/shipguard/schema/shipguardrc.schema.json",
+  "title": "shipguard config (.shipguardrc / .shipguardrc.json)",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "rules": {
+      "type": "object",
+      "description": "Keys are a rule family (\"webhooks\") or an exact rule id (\"webhooks/unverified\"); an exact id wins over its family.",
+      "additionalProperties": { "enum": ["off", "critical", "high", "medium", "low"] }
+    },
+    "exclude": {
+      "type": "array",
+      "description": "Folder names or paths relative to the scanned folder to skip, in addition to the built-in list.",
+      "items": { "type": "string" }
+    },
+    "failOn": {
+      "enum": ["critical", "high", "medium", "low", "none"],
+      "description": "Default for --fail-on. The command-line flag wins."
+    }
+  }
+}

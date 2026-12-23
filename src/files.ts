@@ -12,7 +12,7 @@ export const DEFAULT_EXCLUDES = [
 const TEXT_EXT = new Set([
   ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".svelte", ".astro",
   ".json", ".sql", ".rules", ".env", ".yml", ".yaml", ".toml", ".html", ".py", ".rb", ".go",
-  ".php", ".java", ".kt", ".swift", ".dart", ".sh", ".txt", ".pem", ".key", ".tf",
+  ".php", ".java", ".kt", ".cs", ".swift", ".dart", ".sh", ".txt", ".pem", ".key", ".tf",
 ]);
 
 const MAX_BYTES = 1024 * 1024;
@@ -21,8 +21,11 @@ export function isEnvFile(rel: string): boolean {
   return /^\.env(\..+)?$/.test(path.posix.basename(rel));
 }
 
+/** .env.example, .env.local.example, .env.sample, .env.production.template ... */
 export function isEnvTemplate(rel: string): boolean {
-  return /^\.env\.(example|sample|template|dist|defaults)$/i.test(path.posix.basename(rel));
+  return /^\.env(?:\.[^.]+)*\.(?:example|sample|template|dist|defaults|tpl)$|^\.env\.(?:example|sample|template)\./i.test(
+    path.posix.basename(rel),
+  );
 }
 
 function wanted(name: string): boolean {
@@ -77,6 +80,7 @@ export function gitTrackedFiles(root: string): Set<string> | null {
       cwd: root,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
+      maxBuffer: 512 * 1024 * 1024, // big monorepos list far more than the 1 MB default
     });
     // ls-files prints paths relative to cwd, which matches our relative paths
     return new Set(out.split("\0").filter(Boolean));

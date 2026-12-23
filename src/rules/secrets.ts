@@ -103,6 +103,7 @@ export const SECRET_PATTERNS: SecretPattern[] = [
 
 const PLACEHOLDER = /x{5,}|your[_-]?|example|placeholder|dummy|changeme|redacted|\*{3}|\.\.\.|<[^>]*>/i;
 
+const PUBLIC_HINT = /NEXT_PUBLIC_|VITE_|EXPO_PUBLIC_|REACT_APP_|NUXT_PUBLIC_|GATSBY_/;
 const PUBLIC_PREFIX = /^(?:NEXT_PUBLIC_|VITE_|EXPO_PUBLIC_|REACT_APP_|PUBLIC_|NUXT_PUBLIC_|GATSBY_)/;
 const SENSITIVE_NAME = /SECRET|SERVICE_ROLE|SERVICE_KEY|PRIVATE|PASSWORD|OPENAI|ANTHROPIC|DATABASE_URL|DB_URL|(?:^|_)SK(?:_|$)/;
 
@@ -114,8 +115,12 @@ export function isClientFile(file: SourceFile): boolean {
   return false;
 }
 
+/** Cheap pre-check: every pattern above starts with one of these. Skips most files in one pass. */
+const ANY_PREFIX = /eyJ|sb_secret_|[rs]k_(?:live|test)_|whsec_|\bsk-|PRIVATE KEY|\bgh[pousr]_|github_pat_|AKIA/;
+
 function findSecrets(text: string): { pattern: SecretPattern; value: string; index: number }[] {
   const hits: { pattern: SecretPattern; value: string; index: number }[] = [];
+  if (!ANY_PREFIX.test(text)) return hits;
   for (const pattern of SECRET_PATTERNS) {
     for (const m of text.matchAll(pattern.regex)) {
       const value = m[0];
@@ -125,6 +130,49 @@ function findSecrets(text: string): { pattern: SecretPattern; value: string; ind
     }
   }
   return hits;
+}
+
+const CREDENTIAL_NAME =
+  /SECRET|PASSWORD|PASSWD|PRIVATE_KEY|TOKEN|API_?KEY|ACCESS_KEY|SERVICE_ROLE|SERVICE_KEY|DATABASE_URL|DB_URL|MONGO(?:DB)?_URI|REDIS_URL|CONNECTION_STRING/;
+const NOT_CREDENTIAL_NAME = /PUBLISHABLE|ANON_KEY|_URL_PUBLIC|TOKEN_(?:EXPIRY|EXPIRES|TTL|LIFETIME)|_(?:LENGTH|ROUNDS|TTL)$/;
+const URL_NAME = /_URL$|_URI$|CONNECTION_STRING/;
+const LOCAL_HOST = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|host\.docker\.internal|[A-Za-z0-9_-]+)$/; // no dot = docker service name
+
+function looksReal(name: string, value: string): boolean {
+  if (value.length < 8 || PLACEHOLDER.test(value) || /^\$\{?[A-Z_]/.test(value)) return false;
+  if (/^(?:true|false|null|none|\d+)$/i.test(value)) return false;
+  if (URL_NAME.test(name)) {
+    // a connection string is only a secret if it carries a password for a non-local host
+    const m = /^[a-z][a-z0-9+.-]*:\/\/[^:/@\s]+:([^@\s]+)@([^:/?\s]+)/i.exec(value);
+    if (!m) return false;
+    return !LOCAL_HOST.test(m[2] ?? "");
+  }
+  return true;
+}
+
+export interface EnvSecretLine {
+  line: number;
+  name: string;
+}
+
+/**
+ * Lines of an env file that hold something worth protecting: a value in a known
+ * secret format, or a credential-named variable with a real-looking value.
+ * Public keys (anon, publishable), placeholders and local-only connection strings don't count.
+ */
+export function envSecretLines(content: string): EnvSecretLine[] {
+  const out: EnvSecretLine[] = [];
+  content.split(/\r?\n/).forEach((raw, i) => {
+    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(raw);
+    if (!m) return;
+    const name = m[1] ?? "";
+    const value = (m[2] ?? "").trim().replace(/\s+#.*$/, "").replace(/^["']|["']$/g, "");
+    if (!value) return;
+    const known = findSecrets(value).length > 0;
+    const named = CREDENTIAL_NAME.test(name.toUpperCase()) && !NOT_CREDENTIAL_NAME.test(name.toUpperCase()) && looksReal(name.toUpperCase(), value);
+    if (known || named) out.push({ line: i + 1, name });
+  });
+  return out;
 }
 
 /** Everything that looks like a secret in a string; used to mask snippets everywhere. */
@@ -216,6 +264,7 @@ export const secretsRule: Rule = {
 
       // code that reads a sensitive value through a public env var name
       const seen = new Set<string>();
+      if (!PUBLIC_HINT.test(file.content)) continue;
       for (const m of file.content.matchAll(/\b((?:NEXT_PUBLIC_|VITE_|EXPO_PUBLIC_|REACT_APP_|NUXT_PUBLIC_|GATSBY_)[A-Z0-9_]+)/g)) {
         const name = m[1] ?? "";
         if (!SENSITIVE_NAME.test(name) || seen.has(name)) continue;

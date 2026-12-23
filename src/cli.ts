@@ -4,6 +4,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { type Config, ConfigError, findConfig, loadConfigFile } from "./config.js";
 import { renderJson } from "./report/json.js";
 import { renderSarif } from "./report/sarif.js";
 import { renderText } from "./report/text.js";
@@ -25,15 +26,24 @@ Options
       --fail-on <level>            exit 1 if any finding is at or above this level:
                                    critical | high | medium | low | none (default: high)
   -e, --exclude <name>             skip a folder or relative path (repeatable)
+  -c, --config <file>              config file (default: .shipguardrc or
+                                   .shipguardrc.json in the scanned folder)
+      --no-config                  ignore any config file
       --no-color                   plain text output
       --list-rules                 show the checks and exit
   -v, --version
   -h, --help
 
-Silence a specific line with a comment containing "shipguard-ignore"
-on that line or the line above it.
+Silence a finding with a comment on its line or the line above:
+  shipguard-ignore                  every rule
+  shipguard-ignore[webhooks]        one rule family (or an exact id, comma-separated)
+  shipguard-ignore-file[cors]       whole file (within its first 10 lines)
 
-Exit codes: 0 = ok, 1 = findings at/above --fail-on, 2 = usage error`;
+Exit codes
+  0  no findings at or above --fail-on
+  1  findings at or above --fail-on
+  2  usage or config error
+  3  the scan itself failed (unexpected error)`;
 
 export interface CliIO {
   stdout: (s: string) => void;
@@ -56,7 +66,9 @@ export function run(argv: string[], io: CliIO = defaultIO): number {
       options: {
         format: { type: "string", short: "f", default: "text" },
         output: { type: "string", short: "o" },
-        "fail-on": { type: "string", default: "high" },
+        "fail-on": { type: "string" },
+        config: { type: "string", short: "c" },
+        "no-config": { type: "boolean", default: false },
         exclude: { type: "string", short: "e", multiple: true, default: [] },
         "no-color": { type: "boolean", default: false },
         "list-rules": { type: "boolean", default: false },
@@ -88,11 +100,6 @@ export function run(argv: string[], io: CliIO = defaultIO): number {
     io.stderr(`shipguard: unknown format "${format}" (use text, json or sarif)`);
     return 2;
   }
-  const failOn = values["fail-on"] ?? "high";
-  if (failOn !== "none" && !(SEVERITIES as readonly string[]).includes(failOn)) {
-    io.stderr(`shipguard: --fail-on must be one of ${SEVERITIES.join(", ")}, none`);
-    return 2;
-  }
   if (positionals.length > 1) {
     io.stderr("shipguard: pass a single folder to scan");
     return 2;
@@ -103,7 +110,31 @@ export function run(argv: string[], io: CliIO = defaultIO): number {
     return 2;
   }
 
-  const result = scan(target, { exclude: values.exclude });
+  let config: Config = {};
+  try {
+    const file = values["no-config"] ? null : (values.config ?? findConfig(target));
+    if (file) config = loadConfigFile(file);
+  } catch (err) {
+    if (err instanceof ConfigError) {
+      io.stderr(`shipguard: ${err.message}`);
+      return 2;
+    }
+    throw err;
+  }
+
+  const failOn = values["fail-on"] ?? config.failOn ?? "high";
+  if (failOn !== "none" && !(SEVERITIES as readonly string[]).includes(failOn)) {
+    io.stderr(`shipguard: --fail-on must be one of ${SEVERITIES.join(", ")}, none`);
+    return 2;
+  }
+
+  let result;
+  try {
+    result = scan(target, { exclude: values.exclude, config });
+  } catch (err) {
+    io.stderr(`shipguard: scan failed: ${(err as Error).stack ?? String(err)}`);
+    return 3;
+  }
   const color = format === "text" && !values["no-color"] && !values.output && io.isTTY && !process.env.NO_COLOR;
   const report =
     format === "json" ? renderJson(result) : format === "sarif" ? renderSarif(result) : renderText(result, { color });

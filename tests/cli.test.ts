@@ -34,7 +34,8 @@ describe("cli", () => {
     const { out } = cli([vulnerable, "--format", "json"]);
     const data = JSON.parse(out);
     expect(data.tool).toBe("shipguard");
-    expect(data.summary).toEqual({ critical: 5, high: 9, medium: 2, low: 0 });
+    expect(data.schemaVersion).toBe(1);
+    expect(data.summary).toEqual({ critical: 5, high: 9, medium: 1, low: 1, total: 16, suppressed: 0 });
     expect(out).not.toContain(FAKE.OPENAI);
   });
 
@@ -73,7 +74,8 @@ describe("cli", () => {
   });
 
   it("detects an env file committed to a real git repo", () => {
-    const dir = project({ ".env": "API_TOKEN=abc\n", "index.ts": "export {};\n" });
+    // a token-shaped value under a credential name (built at runtime, not a real token)
+    const dir = project({ ".env": `API_TOKEN=${"tok_" + "a1B2c3D4e5F6".repeat(2)}\n`, "index.ts": "export {};\n" });
     const git = (...a: string[]) => execFileSync("git", a, { cwd: dir, stdio: "ignore" });
     git("init", "-q");
     git("add", ".");

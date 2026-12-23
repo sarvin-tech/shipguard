@@ -1,5 +1,5 @@
 import { lineAt, position, trimSnippet } from "../text.js";
-import type { Finding, Rule, SourceFile } from "../types.js";
+import type { Finding, Rule, ScanContext, SourceFile } from "../types.js";
 
 const IDENT = String.raw`(?:"[^"]+"|[A-Za-z_][\w$]*)`;
 const QUALIFIED = String.raw`(${IDENT}(?:\s*\.\s*${IDENT})?)`;
@@ -31,12 +31,30 @@ function finding(loc: Located, partial: Omit<Finding, "file" | "line" | "column"
   };
 }
 
+const SQL_SIGNAL = /\bauth\.(?:uid|jwt|role)\s*\(|\bauth\.users\b|\bstorage\.(?:buckets|objects)\b|\bto\s+(?:anon|authenticated)\b|\bsupabase_\w+\b/i;
+const MANIFEST = /(?:^|\/)(?:package\.json|requirements\.txt|pyproject\.toml|pubspec\.yaml|Gemfile|go\.mod)$/;
+
+/**
+ * True when the scanned project uses Supabase. Missing RLS only matters there: Supabase
+ * exposes the public schema over its REST API, a plain Postgres database (Prisma,
+ * Drizzle, Rails ...) does not, so the same CREATE TABLE is fine elsewhere.
+ */
+export function usesSupabase(ctx: ScanContext): boolean {
+  return ctx.files.some(
+    (f) =>
+      /(?:^|\/)supabase\//.test(f.path) ||
+      (MANIFEST.test(f.path) && /supabase/i.test(f.content)) ||
+      (f.path.endsWith(".sql") && SQL_SIGNAL.test(stripSqlComments(f.content))),
+  );
+}
+
 export const supabaseRule: Rule = {
   id: "supabase",
   title: "Supabase row level security",
   description:
-    "Tables in exposed schemas created without row level security, RLS being disabled, and policies that allow everything with `true`.",
+    "In projects that use Supabase: tables in the public schema created without row level security, RLS being disabled, and policies that allow everything with `true` (read-only ones as a low-severity review note).",
   run(ctx) {
+    if (!usesSupabase(ctx)) return [];
     const sqlFiles = ctx.files.filter((f) => f.path.endsWith(".sql"));
     const created = new Map<string, Located & { display: string }>();
     const enabled = new Set<string>();
@@ -89,7 +107,9 @@ export const supabaseRule: Rule = {
         const command = /\bfor\s+(select|insert|update|delete|all)\b/.exec(body)?.[1] ?? "all";
         const authenticatedOnly = /\bto\s+authenticated\b/.test(body);
         const writes = command !== "select";
-        const severity = writes ? "high" : authenticatedOnly ? "low" : "medium";
+        // A public read policy is a normal design for catalogues (products, prices, posts),
+        // so it is a review note, not a failure; writes for everyone are not.
+        const severity = writes ? "high" : "low";
         const who = authenticatedOnly ? "any signed-in user" : "anyone with your anon key";
         findings.push(
           finding({ file, index: m.index ?? 0 }, {

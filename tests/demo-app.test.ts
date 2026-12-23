@@ -17,7 +17,7 @@ describe("vulnerable demo app", () => {
         "secrets/public-env src/lib/supabase-admin.ts:5",
         "secrets/openai-key src/components/AskAssistant.tsx:5",
         "secrets/private-key service-account.json:4",
-        "env-files/not-ignored .env.local:1",
+        "env-files/not-ignored .env.local:3",
         "supabase/rls-missing supabase/migrations/20240101000000_init.sql:8",
         "supabase/policy-always-true supabase/migrations/20240101000000_init.sql:21",
         "supabase/policy-always-true supabase/migrations/20240101000000_init.sql:6",

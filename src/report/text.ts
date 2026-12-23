@@ -17,7 +17,7 @@ const COLOR: Record<Severity, keyof typeof CODES> = {
   critical: "magenta", high: "red", medium: "yellow", low: "cyan",
 };
 
-export function countBySeverity(result: ScanResult): Record<Severity, number> {
+export function countBySeverity(result: Pick<ScanResult, "findings">): Record<Severity, number> {
   const counts = { critical: 0, high: 0, medium: 0, low: 0 };
   for (const f of result.findings) counts[f.severity]++;
   return counts;
@@ -32,6 +32,7 @@ export function renderText(result: ScanResult, opts: { color?: boolean } = {}): 
   if (result.findings.length === 0) {
     lines.push(c("green", "No issues found by the enabled checks."));
     lines.push(c("dim", "A clean scan is not a security audit; it means none of these known mistakes were spotted."));
+    if (result.suppressed) lines.push(c("dim", `${result.suppressed} finding${result.suppressed === 1 ? "" : "s"} silenced by shipguard-ignore comments.`));
     return lines.join("\n");
   }
 
@@ -49,6 +50,7 @@ export function renderText(result: ScanResult, opts: { color?: boolean } = {}): 
   const summary = SEVERITIES.filter((s) => counts[s] > 0)
     .map((s) => c(COLOR[s], `${counts[s]} ${s}`))
     .join(", ");
-  lines.push(`${c("bold", `${result.findings.length} issue${result.findings.length === 1 ? "" : "s"}`)}: ${summary}`);
+  const silenced = result.suppressed ? c("dim", ` (${result.suppressed} silenced by shipguard-ignore)`) : "";
+  lines.push(`${c("bold", `${result.findings.length} issue${result.findings.length === 1 ? "" : "s"}`)}: ${summary}${silenced}`);
   return lines.join("\n");
 }

@@ -54,8 +54,14 @@ describe("secrets", () => {
 });
 
 describe("env files", () => {
-  it("reports committed env files as critical", () => {
-    expect(rules({ ".env": "A=1\n", ".gitignore": ".env\n" }, new Set([".env"]))).toEqual(["env-files/committed:critical"]);
+  it("reports committed env files that hold secrets as critical", () => {
+    expect(rules({ ".env": `A=1\nSTRIPE_SECRET_KEY=${FAKE.STRIPE_LIVE}\n`, ".gitignore": ".env\n" }, new Set([".env"]))).toEqual([
+      "env-files/committed:critical",
+    ]);
+  });
+
+  it("does not report a committed env file of public defaults", () => {
+    expect(rules({ ".env": "APP_URL=https://example.org\nLOG_LEVEL=info\n" }, new Set([".env"]))).toEqual([]);
   });
 
   it("matches gitignore patterns", () => {
@@ -70,7 +76,8 @@ describe("env files", () => {
 
   it("uses nested .gitignore files", () => {
     expect(rules({ "apps/web/.env": "A=1\n", "apps/web/.gitignore": ".env\n" })).toEqual([]);
-    expect(rules({ "apps/web/.env": "A=1\n" })).toEqual(["env-files/not-ignored:high"]);
+    expect(rules({ "apps/web/.env": `API_SECRET=${FAKE.STRIPE_WHSEC}\n` })).toEqual(["env-files/not-ignored:high"]);
+    expect(rules({ "apps/web/.env": "A=1\n" })).toEqual(["env-files/not-ignored:low"]);
   });
 });
 
@@ -85,23 +92,30 @@ describe("supabase", () => {
   });
 
   it("reports disabled RLS and ignores commented-out SQL", () => {
-    expect(rules({ "m.sql": "-- create table nope (id int);\ncreate table t (id int);\nalter table t disable row level security;" })).toEqual([
+    expect(rules({ "supabase/migrations/m.sql": "-- create table nope (id int);\ncreate table t (id int);\nalter table t disable row level security;" })).toEqual([
       "supabase/rls-missing:high",
       "supabase/rls-disabled:high",
     ]);
   });
 
   it("grades always-true policies by command and role", () => {
-    const sql = (p: string) => ({ "m.sql": `create table t (id int); alter table t enable row level security; ${p}` });
+    const sql = (p: string) => ({ "supabase/migrations/m.sql": `create table t (id int); alter table t enable row level security; ${p}` });
     expect(rules(sql("create policy p on t for insert with check (true);"))).toEqual(["supabase/policy-always-true:high"]);
     expect(rules(sql("create policy p on t for select to authenticated using (true);"))).toEqual(["supabase/policy-always-true:low"]);
+    expect(rules(sql("create policy p on t for select using (true);"))).toEqual(["supabase/policy-always-true:low"]);
     expect(rules(sql("create policy p on t for select using (auth.uid() = owner);"))).toEqual([]);
   });
 });
 
 describe("firebase", () => {
   it("flags unconditional allow and ignores comments", () => {
-    expect(rules({ "storage.rules": "match /b/{bucket}/o { match /{all=**} { allow read; } }" })).toEqual(["firebase/open-rules:high"]);
+    expect(rules({ "storage.rules": "match /b/{bucket}/o { match /{all=**} { allow read; } }" })).toEqual(["firebase/open-rules:medium"]);
+    expect(rules({ "firestore.rules": "match /databases/{db}/documents { match /{document=**} { allow read; } }" })).toEqual([
+      "firebase/open-rules:high",
+    ]);
+    expect(rules({ "firestore.rules": "match /databases/{db}/documents { match /posts/{id} { allow read; } }" })).toEqual([
+      "firebase/open-rules:low",
+    ]);
     expect(rules({ "firestore.rules": "// allow write: if true;\nallow write: if request.auth != null;" })).toEqual([]);
   });
 });

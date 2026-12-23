@@ -1,6 +1,6 @@
 {
   "name": "@sarvin-tech/shipguard",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Pre-launch security scanner for Supabase, Firebase and Next.js apps. Runs locally on your own code.",
   "license": "MIT",
   "author": "Sarvin Behyad",
@@ -12,6 +12,7 @@
   "types": "dist/index.d.ts",
   "files": [
     "dist",
+    "schema",
     "README.md",
     "LICENSE"
   ],
@@ -34,11 +35,14 @@
     "lint": "eslint .",
     "test": "vitest run",
     "demo": "node scripts/make-demo.mjs && node dist/cli.js demo/vulnerable-app",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "bench": "npm run build && node scripts/bench.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.12",
+    "ajv": "^8.20.0",
+    "ajv-draft-04": "^1.0.0",
     "eslint": "^10.17.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.77.0",

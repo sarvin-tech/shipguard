@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sarvin-tech/shipguard/schema/report.schema.json",
+  "title": "shipguard JSON report",
+  "description": "Output of `shipguard --format json`. schemaVersion changes only when a field is removed or changes meaning.",
+  "type": "object",
+  "required": ["schemaVersion", "tool", "version", "filesScanned", "durationMs", "summary", "findings"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "tool": { "const": "shipguard" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+" },
+    "filesScanned": { "type": "integer", "minimum": 0 },
+    "durationMs": { "type": "integer", "minimum": 0, "description": "Wall time of the scan, not stable between runs." },
+    "summary": {
+      "type": "object",
+      "required": ["critical", "high", "medium", "low", "total", "suppressed"],
+      "additionalProperties": false,
+      "properties": {
+        "critical": { "type": "integer", "minimum": 0 },
+        "high": { "type": "integer", "minimum": 0 },
+        "medium": { "type": "integer", "minimum": 0 },
+        "low": { "type": "integer", "minimum": 0 },
+        "total": { "type": "integer", "minimum": 0 },
+        "suppressed": { "type": "integer", "minimum": 0, "description": "Findings silenced by shipguard-ignore comments (not listed)." }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "description": "Sorted by severity (critical first), then file, then line.",
+      "items": { "$ref": "#/$defs/finding" }
+    }
+  },
+  "$defs": {
+    "finding": {
+      "type": "object",
+      "required": ["ruleId", "severity", "title", "file", "line", "column", "why", "fix"],
+      "additionalProperties": false,
+      "properties": {
+        "ruleId": {
+          "type": "string",
+          "pattern": "^(secrets|env-files|supabase|firebase|webhooks|cors)/[a-z0-9-]+$",
+          "description": "<family>/<check>, e.g. webhooks/unverified-stripe."
+        },
+        "severity": { "enum": ["critical", "high", "medium", "low"] },
+        "title": { "type": "string", "minLength": 1 },
+        "file": { "type": "string", "description": "Path relative to the scanned folder, with forward slashes." },
+        "line": { "type": "integer", "minimum": 1 },
+        "column": { "type": "integer", "minimum": 1, "description": "1-based, in UTF-16 code units." },
+        "why": { "type": "string", "minLength": 1 },
+        "fix": { "type": "string", "minLength": 1 },
+        "snippet": { "type": "string", "description": "The source line, trimmed, with any secret value masked." }
+      }
+    }
+  }
+}

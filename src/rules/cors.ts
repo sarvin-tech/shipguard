@@ -22,6 +22,7 @@ export const corsRule: Rule = {
     const out: Finding[] = [];
     for (const file of ctx.files) {
       if (!CODE.test(file.path)) continue;
+      if (!CREDENTIALS.test(file.content)) continue; // cheap check before blanking comments
       const code = blankComments(file.content);
       if (!CREDENTIALS.test(code)) continue;
 
