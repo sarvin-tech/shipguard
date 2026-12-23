@@ -119,11 +119,66 @@ reproduction rather than copied code.
 | Webhook verification that runs only when the secret, or the signature header, is present, with a fallback that parses the raw body | 30 missed | New check `webhooks/optional-verification` (high when the sender controls the bypass by omitting the header), for JS/TS and, for this one check, Python, Ruby, PHP, Go, Java and C#. |
 | A `git ls-files` listing larger than 1 MB was silently dropped, turning off committed-file detection on big monorepos | found while benchmarking | `maxBuffer` raised; covered by the benchmark run. |
 
+## Round 2: 13 larger repositories (0.2.0, then 0.2.1)
+
+The first round used starters and samples. Round 2 added 13 repositories that 0.2.0 had
+never seen, including 6 production monorepos with 1,500 to 11,000 files each, to see how
+the rules hold up on real products. 0.2.0 was run first, unchanged, and every finding
+was labelled. Then the rules were fixed (0.2.1) and the same repositories were scanned
+again.
+
+| Repository | Commit | Files | 0.2.0: findings | TP | FP | 0.2.1: findings | TP | FP |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Starter H (Next.js + Paddle + Supabase) | withheld | 140 | 3 | 2 | 1 | 2 | 2 | 0 |
+| Shopify/shopify-app-template-remix | e30978f | 34 | 0 | 0 | 0 | 0 | 0 | 0 |
+| clerk/clerk-nextjs-demo-app-router | 9e5619c | 26 | 0 | 0 | 0 | 0 | 0 | 0 |
+| documenso/documenso | 1af8027 | 2,815 | 13 | 0 | 13 | 1 | 0 | 1 |
+| dubinc/dub | d491d09 | 2,257 | 20 | 0 | 20 | 1 | 0 | 1 |
+| elie222/inbox-zero | e94ee71 | 4,808 | 7 | 0 | 7 | 1 | 0 | 1 |
+| formbricks/formbricks | 67afcf6 | 11,282 | 7 | 0 | 7 | 1 | 0 | 1 |
+| ixartz/Next-js-Boilerplate | bdb82ed | 88 | 0 | 0 | 0 | 0 | 0 | 0 |
+| lmsqueezy/nextjs-billing | 5ddd768 | 57 | 0 | 0 | 0 | 0 | 0 | 0 |
+| App G (document sharing app) | withheld | 1,556 | 5 | 1 | 4 | 1 | 1 | 0 |
+| midday-ai/midday | 5158731 | 2,200 | 6 | 0 | 6 | 0 | 0 | 0 |
+| openstatusHQ/openstatus | 705729f | 4,503 | 7 | 0 | 7 | 0 | 0 | 0 |
+| vercel/ai-chatbot | a8989b5 | 171 | 0 | 0 | 0 | 0 | 0 | 0 |
+| **Total** | | **29,937** | **68** | **3** | **65** | **7** | **3** | **4** |
+
+How to read this honestly:
+
+- **0.2.0 did badly on unseen production code: 3 true positives and 65 false positives
+  (4% precision), and 5 of the 6 repositories that failed the default gate failed only
+  because of false positives.** The 100% precision of round 1 did not carry over to
+  large codebases. Most of the noise came from one rule, `webhooks/unverified`.
+- The 0.2.1 column is **not** a held-out result: these 13 repositories are the ones the
+  fixes were made against. It shows the fixes work on the code they were made for, and
+  that they did not cost anything on round 1 (the 20 round-1 repositories give exactly
+  the same 75 findings with 0.2.1 as with 0.2.0).
+- Of the 4 remaining false positives, 3 are low-severity notes about keys in test files
+  and 1 is a private key that the project documents as a throwaway for local testing.
+- The 3 true positives: an API route that echoes any `Origin` with
+  `Access-Control-Allow-Credentials: true`, and two policies that let any signed-in user
+  read every customer and subscription row (reported as low-severity notes; arguably
+  they deserve more).
+
+What 0.2.1 changed, each with a regression test:
+
+| False-positive pattern in 0.2.0 | Count | Fix |
+| --- | ---: | --- |
+| Next.js pages and layouts, React components, SWR hooks, email templates and test config files with "webhook" in their path | 21 | Only route-like files are treated as webhook receivers. |
+| Verification done by an SDK (`bot.webhooks.slack(req.raw)`, `paddle.webhooks.unmarshal`) or a helper that receives the signature header (`webhookHandler(body, signature)`) | 6 | Treated as verified. |
+| Verification helpers with other names (`verifyQstashSignature`, `verifyWorkOSWebhook`, `verifyAppleNotificationPayload`), shared-token checks, `timingSafeCompare` | 14 | Recognised. |
+| Webhook-management APIs behind a session, an API key or a Bearer token | 6 | Treated as authenticated user APIs, not receivers. |
+| An outbound webhook *sender* (`deps.post(...)`) and a URL-rewrite middleware | 2 | Only `app`/`router`/`server`-style `.post()` counts as a receiver; middleware files are skipped. |
+| Feature-flag env vars that contain a sensitive word (`NEXT_PUBLIC_DISABLE_EMAIL_PASSWORD_SIGNIN`) | 10 | Flag-like names are skipped by `secrets/public-env`. |
+| `using (true)` policies granted only `to service_role` (which bypasses RLS anyway) | 2 | Skipped. |
+| Keys in unit-test files reported as critical/high | 3 | Still reported, but as low "check it is a fake" (counted as FP above). |
+
 ## Reproducing
 
 ```bash
 git clone --depth 1 https://github.com/<owner>/<repo>.git
-npx @sarvin-tech/shipguard <repo> --format json --fail-on none > <repo>.json
+npx github:sarvin-tech/shipguard <repo> --format json --fail-on none > <repo>.json
 ```
 
 The per-finding labels are kept privately and not committed, because they point at
