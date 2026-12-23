@@ -17,13 +17,27 @@ npx @sarvin-tech/shipguard .        # after the package is published to npm
 | Check | What it looks for |
 | --- | --- |
 | `secrets` | Stripe secret/restricted keys, Stripe webhook secrets, Supabase `service_role` JWTs and `sb_secret_` keys, OpenAI and Anthropic keys, private keys (including service-account JSON), GitHub tokens, AWS key IDs. A key inside client-side code (`"use client"`, `components/`, `public/`, `pages/` ...) is raised to critical. Secrets placed in browser-exposed env vars (`NEXT_PUBLIC_`, `VITE_`, `EXPO_PUBLIC_`, `REACT_APP_` ...) are flagged both in `.env*` files and where code reads them. |
-| `env-files` | `.env` files that are tracked by git (checked locally with `git ls-files`) or not covered by any `.gitignore`. Templates like `.env.example` are allowed. |
-| `supabase` | SQL migrations that create tables in the `public` schema without `enable row level security`, that disable RLS, or that add policies with `using (true)` / `with check (true)`. Read-only `true` policies are rated lower, since public catalogues are a valid use. |
-| `firebase` | Firestore/Storage rules that are always true (`allow read, write: if true;` or `allow read;`), rules still in time-limited "test mode", and Realtime Database `".read"`/`".write": true`. |
-| `webhooks` | Stripe, Twilio and GitHub webhook handlers that never verify the signature (`constructEvent`, `validateRequest`, HMAC + `timingSafeEqual`). Other routes with "webhook" in the path and no signature check are reported as medium. |
+| `env-files` | `.env` files holding secret-looking values that are tracked by git (checked locally with `git ls-files`) or not covered by any `.gitignore`. Templates (`.env.example`, `.env.local.example` ...) and env files with only public config are left alone. |
+| `supabase` | In projects that use Supabase: SQL migrations that create tables in the `public` schema without `enable row level security`, that disable RLS, or that add policies with `using (true)` / `with check (true)`. Read-only `true` policies are a low-severity note, since public catalogues are a valid use. Plain Postgres projects (Prisma, Drizzle) are not checked, because their tables are not exposed over an API. |
+| `firebase` | Firestore/Storage rules that are always true (`allow read, write: if true;` or `allow read;`), rules still in time-limited "test mode", and Realtime Database `".read"`/`".write": true`. Severity follows the `match` path: open writes are critical, an open read of the whole database is high, an open read of one collection is a low note. |
+| `webhooks` | Stripe, Twilio and GitHub webhook handlers that never verify the signature (`constructEvent`, `validateRequest`, an HMAC check). Handlers that verify **only when** the secret or the signature header is present and otherwise parse the body anyway (also checked in Python, Ruby, PHP, Go, Java and C#). Other routes with "webhook" in the path and no signature check are medium; an HMAC compared with `===` is a low note. |
 | `cors` | API code or `next.config` headers that allow any origin (`*`, `origin: true`, or echoing the request's `Origin`) **and** allow credentials. |
 
-Every finding has a severity: **critical**, **high**, **medium** or **low**.
+Every finding has a severity: **critical**, **high**, **medium** or **low**. The full
+list of rule ids, what triggers each one and, just as important, what does not, is in
+[docs/rules.md](docs/rules.md).
+
+## How accurate is it?
+
+I ran it on 20 public starter and sample projects and checked every finding by hand
+([docs/evaluation.md](docs/evaluation.md)). The first version was not usable on real
+code: of 73 findings on 15 projects, 2 were real problems and 55 were wrong. After
+fixing the rules, the same 15 projects give 33 true positives and 0 false positives, and
+5 projects held out until the rules were frozen give 12 true positives and 0 false
+positives (plus intended public reads reported as low-severity notes in both). That is a
+small sample; the evaluation page says what it does and does not show.
+
+A full scan of a 30,871-file monorepo takes about 1.1 s ([docs/performance.md](docs/performance.md)).
 
 ## Example
 
@@ -72,7 +86,7 @@ HIGH     Table "orders" has no row level security
 
 … 10 more findings …
 
-16 issues: 5 critical, 9 high, 2 medium
+16 issues: 5 critical, 9 high, 1 medium, 1 low
 ```
 
 Secrets are masked to their prefix and last four characters (`sk-proj-****C3d4`), so a
@@ -93,22 +107,66 @@ shipguard [path] [options]
       --fail-on <level>            exit 1 if any finding is at/above this level:
                                    critical | high | medium | low | none (default: high)
   -e, --exclude <name>             skip a folder or relative path (repeatable)
+  -c, --config <file>              config file (default: .shipguardrc or .shipguardrc.json
+                                   in the scanned folder)
+      --no-config                  ignore any config file
       --no-color                   plain text output
       --list-rules                 show the checks
 ```
 
-Exit codes: `0` nothing at or above `--fail-on`, `1` findings at or above it, `2` usage error.
+| Exit code | Meaning |
+| --- | --- |
+| `0` | nothing at or above `--fail-on` |
+| `1` | findings at or above `--fail-on` |
+| `2` | usage or config error (a broken config never looks like a pass) |
+| `3` | the scan itself failed |
 
 `node_modules`, `.git`, `.next`, `dist`, `build` and similar folders are skipped.
 Files over 1 MB and binary files are skipped.
 
-**False positive?** Add a comment containing `shipguard-ignore` on the line or the line
-above it, ideally with a reason:
+### Silencing a finding
+
+Add a comment on the finding's line or the line above it, in whatever comment syntax the
+file uses. Anything after a colon is a reason, which is worth writing:
 
 ```ts
-// shipguard-ignore: public demo key for the docs site
+// shipguard-ignore[secrets]: public demo key for the docs site
 const key = "...";
 ```
+
+```sql
+-- shipguard-ignore[supabase/rls-missing]: lookup table with no user data
+create table countries (code text primary key);
+```
+
+| Comment | Silences |
+| --- | --- |
+| `shipguard-ignore` | every rule, on this line or the next |
+| `shipguard-ignore[webhooks, cors/wildcard-credentials]` | only these rule families or exact ids |
+| `shipguard-ignore-file[secrets]` | the whole file (must be within its first 10 lines) |
+
+Silenced findings are counted in the JSON summary (`suppressed`) and the text footer, so
+a reviewer can see that something was turned off.
+
+### Config file
+
+`.shipguardrc` (or `.shipguardrc.json`) in the scanned folder, validated on load
+([schema](schema/shipguardrc.schema.json)):
+
+```json
+{
+  "rules": {
+    "cors": "off",
+    "supabase/policy-always-true": "off",
+    "webhooks/unverified": "high"
+  },
+  "exclude": ["scripts/seed"],
+  "failOn": "medium"
+}
+```
+
+A rule key is a family (`cors`) or an exact id (`webhooks/unverified`); the exact id
+wins. A value is `off` or a new severity. Command-line flags win over the file.
 
 ### JSON
 
@@ -116,12 +174,18 @@ const key = "...";
 shipguard . --format json
 ```
 
+The shape is documented as a JSON Schema in
+[`schema/report.schema.json`](schema/report.schema.json); `schemaVersion` changes only
+when a field is removed or changes meaning.
+
 ```json
 {
+  "schemaVersion": 1,
   "tool": "shipguard",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "filesScanned": 13,
-  "summary": { "critical": 5, "high": 9, "medium": 2, "low": 0 },
+  "durationMs": 41,
+  "summary": { "critical": 5, "high": 9, "medium": 1, "low": 1, "total": 16, "suppressed": 0 },
   "findings": [
     {
       "ruleId": "secrets/public-env",
@@ -141,7 +205,8 @@ shipguard . --format json
 ### SARIF and GitHub code scanning
 
 `--format sarif` writes SARIF 2.1.0 with a `security-severity` per rule, which GitHub
-code scanning uses to show results in the Security tab and on pull requests.
+code scanning uses to show results in the Security tab and on pull requests. The tests
+validate the output against the official OASIS SARIF 2.1.0 schema.
 
 The repo is also a GitHub Action. Example workflow (also in
 [`examples/github-action.yml`](examples/github-action.yml)):
@@ -184,21 +249,28 @@ committed, rotating it matters more than deleting the line.
 
 ```bash
 npm install
-npm test          # Vitest: rules, masking, CLI, SARIF, demo apps
+npm test          # Vitest: rules, regressions, config, CLI, schema validation, demo apps
 npm run lint
 npm run typecheck
 npm run build     # compiles to dist/
 npm run demo      # builds demo/ from the fixtures and scans it
+npm run bench -- <folder> [runs]   # median scan time and files/s
 ```
 
 ```text
 src/
   cli.ts            argument parsing, exit codes
-  scan.ts           walks files, runs rules, de-duplicates, applies shipguard-ignore
+  config.ts         .shipguardrc loading and validation
+  scan.ts           walks files, runs rules, applies config and shipguard-ignore
   files.ts          file walker, git ls-files
   mask.ts           secret masking
   rules/            secrets, env-files, supabase, firebase, webhooks, cors
   report/           text, json, sarif
+schema/             JSON Schemas for the report and the config file
+docs/               rules, evaluation, performance, write-up
+tests/
+  regressions.test.ts  one test per false positive / miss found in the evaluation
+  schemas/          vendored SARIF 2.1.0 schema (OASIS) for offline validation
 fixtures/
   vulnerable-app/   planted problems with {{TOKEN}} placeholders
   safe-app/         the same app, fixed
