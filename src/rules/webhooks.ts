@@ -3,7 +3,16 @@ import type { Finding, Rule, SourceFile } from "../types.js";
 import { isClientFile } from "./secrets.js";
 
 const CODE = /\.(?:[cm]?[jt]sx?)$/;
-const HANDLER = /export\s+(?:async\s+)?function\s+POST\b|export\s+const\s+POST\b|export\s+default\b|\.post\s*\(|onRequest\s*\(|Deno\.serve\s*\(|serve\s*\(/;
+const HANDLER = /export\s+(?:async\s+)?function\s+POST\b|export\s+const\s+POST\b|export\s+default\b|\b(?:app|router|server|api|route|routes|hono|fastify)\s*\.post\s*\(|onRequest\s*\(|Deno\.serve\s*\(|\bserve\s*\(/;
+/** Pages, layouts, React components, hooks, email templates and config files: about webhooks, not receivers. */
+const NOT_RECEIVER =
+  /(?:^|\/)(?:page|layout|template|loading|error|not-found|default)\.[cm]?[jt]sx?$|(?:^|\/)use[-A-Z][\w-]*\.[cm]?[jt]sx?$|(?:^|\/)(?:emails?|templates?|middleware)\/|(?:^|\/)middleware\.[cm]?[jt]s$|\.config\.[cm]?[jt]s$/;
+/**
+ * Verification handed to an SDK or a helper: `bot.webhooks.slack(req.raw)`, or the signature header
+ * read and passed on, e.g. `webhookHandler(body, req.headers.get("stripe-signature"))`.
+ */
+const DELEGATED = /\.webhooks?\s*\.\s*\w+\s*\(|\bhandleWebhook\w*\s*\(\s*\w+[\s\S]{0,80}signature/i;
+const SIGNATURE_HEADER = /(?:headers\.get|headers\[|header)\s*\(?\s*['"][\w-]*signature[\w-]*['"]/i;
 
 interface Provider {
   name: string;
@@ -34,11 +43,27 @@ const PROVIDERS: Provider[] = [
 ];
 
 /** Any recognisable signature check: an HMAC, a library verify() call, WebCrypto verify. */
-const GENERIC_VERIFIED = /createHmac\s*\(|\.verify\s*\(|subtle\.verify\s*\(|verifySignature|verifyWebhook/;
-const CONSTANT_TIME = /timingSafeEqual|subtle\.verify|\.verify\s*\(/;
+const GENERIC_VERIFIED =
+  /createHmac\s*\(|\.verify\s*\(|subtle\.verify\s*\(|\bverify[A-Z_]\w*\s*\(|validate\w*(?:Signature|Token|Request|Webhook)\w*\s*\(|(?:token|secret|clientState)\w*\s*!==?\s*[\w.]+|!==?\s*[\w.]*(?:TOKEN|SECRET|clientState)\b/;
+const CONSTANT_TIME = /timingSafeEqual|subtle\.verify|\.verify\s*\(|(?:secure|safe|constantTime|timingSafe)Compare|safeEqual/i;
 /** Routes that manage webhook settings for a signed-in user, not ones that receive events. */
-const USER_AUTH = /getServerSession|getSession\s*\(|auth\s*\(\s*\)|currentUser\s*\(|getUser\s*\(|requireAuth|withAuth|isAuthenticated|throwIfNo\w*Access|clerkClient|getAuth\s*\(/;
+const USER_AUTH =
+  /getServerSession|getSession\s*\(|auth\s*\(\s*\)|currentUser\s*\(|getUser\s*\(|requireAuth|withAuth|isAuthenticated|throwIfNo\w*Access|clerkClient|getAuth\s*\(|\bauth\s*:\s*['"]|\bauthenticat\w*|\bwith(?:Admin|Session|User)\w*\s*\(|headers\.authorization|['"]authorization['"]|\bBearer\b/;
 const MANAGEMENT_PATH = /\[[^\]]+\]\/webhooks?(?:\/|\.|$)|:\w+\/webhooks?\b/i;
+
+/** `const sig = req.headers.get("stripe-signature")` followed by `someHelper(body, sig)` (not a log call). */
+function passesSignatureOn(code: string): boolean {
+  if (!SIGNATURE_HEADER.test(code)) return false;
+  for (const m of code.matchAll(/(?:const|let|var)\s+(\w+)\s*=\s*[^;\n]*signature[^;\n]*/gi)) {
+    const name = m[1] ?? "";
+    const after = code.slice((m.index ?? 0) + m[0].length);
+    const call = new RegExp(String.raw`(?<!console\.)\b(\w+)\s*\((?:[^()]|\([^()]*\))*?\b${name}\b`, "g");
+    for (const c of after.matchAll(call)) {
+      if (!/^(?:if|log|warn|error|info|debug|String|Boolean|JSON|Response|json|stringify)$/i.test(c[1] ?? "")) return true;
+    }
+  }
+  return false;
+}
 
 function isWebhookFile(file: SourceFile): boolean {
   if (!CODE.test(file.path) || /\.(test|spec)\.[cm]?[jt]sx?$/.test(file.path)) return false;
@@ -46,6 +71,7 @@ function isWebhookFile(file: SourceFile): boolean {
   const byHeader = !byPath && /stripe-signature|x-twilio-signature|x-hub-signature|x-github-event/i.test(file.content);
   if (!byPath && !byHeader) return false;
   if (isClientFile(file)) return false; // React components and hooks named after webhooks
+  if (NOT_RECEIVER.test(file.path) || (/\.[jt]sx$/.test(file.path) && !/\/api\//.test(file.path))) return false;
   return HANDLER.test(file.content);
 }
 
@@ -206,6 +232,8 @@ export const webhooksRule: Rule = {
       }
 
       if (!provider && (MANAGEMENT_PATH.test(file.path) || USER_AUTH.test(code))) continue;
+      // verification happens in an SDK call or a helper that receives the signature header
+      if (DELEGATED.test(code) || passesSignatureOn(code)) continue;
       out.push({
         ruleId: provider ? `webhooks/unverified-${provider.name.toLowerCase()}` : "webhooks/unverified",
         severity: provider ? "high" : "medium",

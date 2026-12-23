@@ -104,6 +104,9 @@ export const supabaseRule: Rule = {
         const usingTrue = /using\s*\(\s*true\s*\)/.test(body);
         const checkTrue = /with\s+check\s*\(\s*true\s*\)/.test(body);
         if (!usingTrue && !checkTrue) continue;
+        // `to service_role` only: that role bypasses RLS anyway, so the policy exposes nothing
+        const roles = /\bto\s+([\w\s,"]+?)(?=\s+(?:using|with)\b|$)/.exec(body)?.[1];
+        if (roles && roles.split(",").every((r) => r.trim().replace(/"/g, "") === "service_role")) continue;
         const command = /\bfor\s+(select|insert|update|delete|all)\b/.exec(body)?.[1] ?? "all";
         const authenticatedOnly = /\bto\s+authenticated\b/.test(body);
         const writes = command !== "select";

@@ -106,6 +106,11 @@ const PLACEHOLDER = /x{5,}|your[_-]?|example|placeholder|dummy|changeme|redacted
 const PUBLIC_HINT = /NEXT_PUBLIC_|VITE_|EXPO_PUBLIC_|REACT_APP_|NUXT_PUBLIC_|GATSBY_/;
 const PUBLIC_PREFIX = /^(?:NEXT_PUBLIC_|VITE_|EXPO_PUBLIC_|REACT_APP_|PUBLIC_|NUXT_PUBLIC_|GATSBY_)/;
 const SENSITIVE_NAME = /SECRET|SERVICE_ROLE|SERVICE_KEY|PRIVATE|PASSWORD|OPENAI|ANTHROPIC|DATABASE_URL|DB_URL|(?:^|_)SK(?:_|$)/;
+/** Feature flags and settings that merely mention a sensitive word (NEXT_PUBLIC_DISABLE_EMAIL_PASSWORD_SIGNIN). */
+const FLAG_NAME = /DISABLE|ENABLE|SHOW|HIDE|ALLOW|FEATURE|FLAG|LENGTH|(?:^|_)(?:MIN|MAX)_|POLICY|RESET|FORGOT|SIGN_?IN|SIGN_?UP|LOGIN|_URL$|_PAGE$|_PATH$|_ROUTE$/;
+
+/** Unit-test files and test fixture folders. */
+export const TEST_PATH = /(?:^|\/)(?:__tests__|__mocks__|__fixtures__|test|tests|spec|e2e)\/|\.(?:test|spec)\.[cm]?[jt]sx?$|_test\.(?:go|py)$|(?:^|\/)test_[^/]*\.py$/;
 
 export function isClientFile(file: SourceFile): boolean {
   if (/^\s*["']use client["']/m.test(file.content)) return true;
@@ -241,16 +246,19 @@ export const secretsRule: Rule = {
       if (file.path.endsWith(".gitignore")) continue;
 
       const client = isClientFile(file);
+      const testFile = TEST_PATH.test(file.path);
       const hits = findSecrets(file.content);
       const allValues = hits.map((h) => h.value);
       for (const h of hits) {
         const { line, column } = position(file.content, h.index);
         findings.push({
           ruleId: `secrets/${h.pattern.id}`,
-          severity: client ? "critical" : h.pattern.severity,
-          title: client
-            ? `${h.pattern.label} in client-side code`
-            : `${h.pattern.label} hardcoded in source`,
+          severity: testFile ? "low" : client ? "critical" : h.pattern.severity,
+          title: testFile
+            ? `${h.pattern.label} in a test file (check it is a fake)`
+            : client
+              ? `${h.pattern.label} in client-side code`
+              : `${h.pattern.label} hardcoded in source`,
           file: file.path,
           line,
           column,
@@ -267,7 +275,7 @@ export const secretsRule: Rule = {
       if (!PUBLIC_HINT.test(file.content)) continue;
       for (const m of file.content.matchAll(/\b((?:NEXT_PUBLIC_|VITE_|EXPO_PUBLIC_|REACT_APP_|NUXT_PUBLIC_|GATSBY_)[A-Z0-9_]+)/g)) {
         const name = m[1] ?? "";
-        if (!SENSITIVE_NAME.test(name) || seen.has(name)) continue;
+        if (!SENSITIVE_NAME.test(name) || FLAG_NAME.test(name) || seen.has(name)) continue;
         seen.add(name);
         const { line, column } = position(file.content, m.index ?? 0);
         findings.push({

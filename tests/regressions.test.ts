@@ -213,3 +213,67 @@ describe("missed cases now caught", () => {
     expect(rules({ "server.py": python })).toEqual([]);
   });
 });
+
+/** Round 2 (docs/evaluation.md): larger production repositories, fixed in 0.2.1. */
+describe("round 2 false positives fixed", () => {
+  const handler = (body: string) => `export async function POST(req: Request) {\n${body}\n  return new Response("ok");\n}\n`;
+
+  it("ignores pages, layouts, email templates and config files with webhook in the path", () => {
+    expect(
+      rules({
+        "app/settings/webhooks/page.tsx": "export default function Page() { return null }",
+        "app/settings/webhooks/layout.tsx": "export default function Layout({ children }) { return children }",
+        "emails/webhook-failed.tsx": "export default function WebhookFailed() { return null }",
+        "lib/swr/use-webhook.ts": "export default function useWebhook() { return null }",
+        "packages/webhook/vitest.config.ts": "export default {}",
+      }),
+    ).toEqual([]);
+  });
+
+  it("treats verification inside an SDK call or a helper given the signature as verified", () => {
+    expect(rules({ "app/api/webhooks/slack/route.ts": "import { bot } from './bot';\n" + handler("  return bot.webhooks.slack(req);") })).toEqual([]);
+    expect(
+      rules({
+        "app/api/webhooks/stripe/route.ts":
+          "import { webhookHandler } from './lib';\n" +
+          handler('  const signature = req.headers.get("stripe-signature");\n  if (!signature) return new Response("", { status: 400 });\n  await webhookHandler(await req.text(), signature);'),
+      }),
+    ).toEqual([]);
+  });
+
+  it("recognises other verification helper names, token checks and constant-time helpers", () => {
+    for (const body of [
+      "  await verifyQstashSignature({ req });",
+      "  const evt = await verifyWorkOSWebhook({ payload: await req.text() });",
+      '  if (new URL(req.url).searchParams.get("token") !== process.env.PUBSUB_TOKEN) return new Response("", { status: 401 });',
+    ]) {
+      expect(rules({ "app/api/webhooks/x/route.ts": handler(body) })).toEqual([]);
+    }
+  });
+
+  it("does not treat an outbound sender's .post() as a webhook receiver", () => {
+    expect(rules({ "src/outbox/webhook.ts": "export async function deliver(deps) {\n  await deps.post({ url: 'https://example.com' });\n}\n" })).toEqual([]);
+  });
+
+  it("still flags an unverified webhook route", () => {
+    expect(rules({ "app/api/webhooks/x/route.ts": handler("  const body = await req.json();\n  await save(body);") })).toEqual([
+      "webhooks/unverified:medium",
+    ]);
+  });
+
+  it("skips feature-flag env vars that mention a sensitive word", () => {
+    expect(rules({ "lib/flags.ts": "export const off = process.env.NEXT_PUBLIC_DISABLE_EMAIL_PASSWORD_SIGNIN === 'true';" })).toEqual([]);
+    expect(rules({ "lib/ai.ts": "export const k = process.env.NEXT_PUBLIC_OPENAI_SECRET;" })).toEqual(["secrets/public-env:high"]);
+  });
+
+  it("skips true policies granted only to service_role", () => {
+    const sql =
+      "create table insights (id int primary key); alter table insights enable row level security;\n" +
+      'create policy "system insert" on insights for insert to service_role with check (true);';
+    expect(rules({ "supabase/migrations/1.sql": sql })).toEqual([]);
+  });
+
+  it("reports keys in unit-test files as low", () => {
+    expect(rules({ "lib/sign.test.ts": `const secret = "${FAKE.STRIPE_WHSEC}";` })).toEqual(["secrets/stripe-webhook-secret:low"]);
+  });
+});
