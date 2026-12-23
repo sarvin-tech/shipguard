@@ -248,7 +248,7 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: sarvin-tech/shipguard@v0
         with:
           fail-on: high

@@ -30,6 +30,8 @@ On those repositories 0.2.0 reported 68 findings of which 65 were wrong; 0.2.1 r
 ### Changed
 - Keys found in unit-test files are reported as **low** ("check it is a fake") instead of
   critical/high.
+- The GitHub Action uses `actions/setup-node@v6` (Node 24), so runners no longer warn
+  about the Node 20 deprecation; the README example uses `actions/checkout@v6`.
 
 ### Added
 - [docs/comparison.md](docs/comparison.md): measured side-by-side with gitleaks,
