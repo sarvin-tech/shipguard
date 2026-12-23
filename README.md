@@ -9,7 +9,7 @@ It is a static scanner for **your own code**: it reads files on your machine, ma
 network requests, uploads nothing, and never prints a secret value in full.
 
 ```bash
-npx @sarvin-tech/shipguard .        # after the package is published to npm
+npx github:sarvin-tech/shipguard .
 ```
 
 ## What it checks
@@ -234,7 +234,7 @@ jobs:
 Or without the action, in any CI:
 
 ```bash
-npx @sarvin-tech/shipguard . --fail-on high
+npx github:sarvin-tech/shipguard . --fail-on high
 ```
 
 ## Limits
